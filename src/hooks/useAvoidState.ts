@@ -50,6 +50,17 @@ export function useAvoidState() {
     });
   }, []);
 
+  const handleBatchIgnoreRisks = useCallback((ids: string[], ignore: boolean) => {
+    setIgnoredRiskIds((prev) => {
+      const next = new Set(prev);
+      for (const id of ids) {
+        if (ignore) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
+  }, []);
+
   return {
     start,
     end,
@@ -70,5 +81,6 @@ export function useAvoidState() {
     handleRemoveAvoidArea,
     handleToggleIgnoreRisk,
     handleToggleForceRisk,
+    handleBatchIgnoreRisks,
   };
 }

@@ -65,6 +65,25 @@ export function hydrateCachedPlanToMap(
       poly.on('click', (e: any) => {
         const clickLng = e.lnglat?.getLng?.() ?? e.lnglat?.lng;
         const clickLat = e.lnglat?.getLat?.() ?? e.lnglat?.lat;
+
+        // 计算该多边形邻近包含的所有探头
+        const p0Lng = polyPath[0]?.[0] ?? 0;
+        const p0Lat = polyPath[0]?.[1] ?? 0;
+        const coveredRisks = avoidedList.filter((r) => {
+          const d = Math.hypot(r.lng - p0Lng, r.lat - p0Lat);
+          return d <= 0.006;
+        });
+
+        // 优先打开避让框整组批量取消弹窗
+        if ((window as any).__OPEN_POLYGON_POPUP__ && coveredRisks.length > 0) {
+          (window as any).__OPEN_POLYGON_POPUP__({
+            lng: clickLng,
+            lat: clickLat,
+            risks: coveredRisks,
+          });
+          return;
+        }
+
         if (clickLng && clickLat && avoidedList.length > 0) {
           let nearest = avoidedList[0]!;
           let minD = Infinity;

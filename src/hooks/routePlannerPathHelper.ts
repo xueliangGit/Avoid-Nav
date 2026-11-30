@@ -1,6 +1,6 @@
 // src/hooks/routePlannerPathHelper.ts
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { buildRiskPolygons, manualAreaToPolygon } from '@/lib/avoidance';
+import { buildRiskPolygonGroups, manualAreaToPolygon } from '@/lib/avoidance';
 import type { AvoidSize } from '@/lib/avoidance';
 import type { DebugLog, LngLat, ManualAvoidArea, RouteRisk, Waypoint } from '@/lib/types';
 
@@ -27,6 +27,45 @@ export function collectPathPoints(route: any): LngLat[] {
   return pts;
 }
 
+export interface AvoidPolygonItem {
+  path: [number, number][];
+  risks: RouteRisk[];
+  isManual?: boolean;
+}
+
+export function buildPolygonGroupsFromRisks(
+  risks: RouteRisk[],
+  ignored: Set<string>,
+  forced: Set<string>,
+  manual: ManualAvoidArea[],
+  size: AvoidSize,
+): AvoidPolygonItem[] {
+  const items: AvoidPolygonItem[] = [];
+
+  for (const area of manual) {
+    items.push({
+      path: manualAreaToPolygon(area.lng, area.lat, area.size ?? 'medium'),
+      risks: [],
+      isManual: true,
+    });
+    if (items.length >= MAX_AVOID_POLYGONS) return items;
+  }
+
+  // 风险点先聚类合并成尽量少的包围盒，避免多边形过多触发高德 API 报错
+  const active = risks.filter((r) => !ignored.has(r.id));
+  const groups = buildRiskPolygonGroups(active, forced, size);
+  for (const group of groups) {
+    items.push({
+      path: group.path,
+      risks: group.risks,
+      isManual: false,
+    });
+    if (items.length >= MAX_AVOID_POLYGONS) break;
+  }
+
+  return items;
+}
+
 export function buildPolygonsFromRisks(
   risks: RouteRisk[],
   ignored: Set<string>,
@@ -34,22 +73,7 @@ export function buildPolygonsFromRisks(
   manual: ManualAvoidArea[],
   size: AvoidSize,
 ): [number, number][][] {
-  const polygons: [number, number][][] = [];
-
-  for (const area of manual) {
-    polygons.push(manualAreaToPolygon(area.lng, area.lat, area.size ?? 'medium'));
-    if (polygons.length >= MAX_AVOID_POLYGONS) return polygons;
-  }
-
-  // 风险点先聚类合并成尽量少的包围盒，避免多边形过多触发高德 API 报错
-  const active = risks.filter((r) => !ignored.has(r.id));
-  const riskPolygons = buildRiskPolygons(active, forced, size);
-  for (const poly of riskPolygons) {
-    polygons.push(poly);
-    if (polygons.length >= MAX_AVOID_POLYGONS) break;
-  }
-
-  return polygons;
+  return buildPolygonGroupsFromRisks(risks, ignored, forced, manual, size).map((item) => item.path);
 }
 
 export function toLngLatArray(AMap: any, polygons: [number, number][][]): any[][] {

@@ -184,15 +184,20 @@ function clusterDistanceM(c1: RiskLike[], c2: RiskLike[]): number {
  * 2. 若总簇数超出安全阈值 (24 个)，自动启动层级自适应合并，将最邻近的簇成对聚拢；
  * 确保即使遇到长达 90km、上百个探头的长途路线，也 100% 覆盖全部点位且多边形数量永远稳定在高德安全上限内。
  */
-export function buildRiskPolygons(
-  risks: RiskLike[],
+export interface AvoidPolygonGroup<T extends RiskLike = RiskLike> {
+  path: [number, number][];
+  risks: T[];
+}
+
+export function buildRiskPolygonGroups<T extends RiskLike = RiskLike>(
+  risks: T[],
   forced: Set<string>,
   size: AvoidSize = 'medium',
-): [number, number][][] {
+): AvoidPolygonGroup<T>[] {
   const halfM = RISK_SIZE_HALF_M[size];
 
   // 按方向分桶（强制避让点忽略方向，按双向/omni 处理）
-  const buckets = new Map<string, RiskLike[]>();
+  const buckets = new Map<string, T[]>();
   for (const r of risks) {
     const key = forced.has(r.id) ? 'omni' : r.direction || 'omni';
     const arr = buckets.get(key);
@@ -201,9 +206,9 @@ export function buildRiskPolygons(
   }
 
   // 1. 一级贪心聚类
-  const allClusters: { key: string; pts: RiskLike[] }[] = [];
+  const allClusters: { key: string; pts: T[] }[] = [];
   for (const [key, pts] of buckets) {
-    const clusters: RiskLike[][] = [];
+    const clusters: T[][] = [];
     for (const p of pts) {
       let placed = false;
       for (const c of clusters) {
@@ -253,20 +258,28 @@ export function buildRiskPolygons(
     }
   }
 
-  // 3. 产出最终多边形
-  const polygons: [number, number][][] = [];
+  // 3. 产出最终多边形及关联探头群
+  const groups: AvoidPolygonGroup<T>[] = [];
   for (const item of allClusters) {
+    let path: [number, number][];
     if (item.pts.length === 1) {
       const isOmni = item.key === 'omni';
-      polygons.push(
-        pointToAvoidPolygon(item.pts[0]!.lng, item.pts[0]!.lat, isOmni ? undefined : item.key, halfM, halfM),
-      );
+      path = pointToAvoidPolygon(item.pts[0]!.lng, item.pts[0]!.lat, isOmni ? undefined : item.key, halfM, halfM);
     } else {
-      polygons.push(bboxPolygon(item.pts, halfM));
+      path = bboxPolygon(item.pts, halfM);
     }
+    groups.push({ path, risks: item.pts });
   }
 
-  return polygons;
+  return groups;
+}
+
+export function buildRiskPolygons(
+  risks: RiskLike[],
+  forced: Set<string>,
+  size: AvoidSize = 'medium',
+): [number, number][][] {
+  return buildRiskPolygonGroups(risks, forced, size).map((g) => g.path);
 }
 
 export function toRiskId(lng: number, lat: number): string {

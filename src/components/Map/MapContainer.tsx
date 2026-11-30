@@ -10,6 +10,7 @@ import { useAvoidState } from '@/hooks/useAvoidState';
 import { useMapInteractions } from '@/hooks/useMapInteractions';
 import { useMapRiskFocus } from '@/hooks/useMapRiskFocus';
 import { useCameraPopup } from '@/hooks/useCameraPopup';
+import { usePolygonPopup } from '@/hooks/usePolygonPopup';
 import { useNavigationAction } from '@/hooks/useNavigationAction';
 import { useRouteSharing } from '@/hooks/useRouteSharing';
 import { useRouteStorageActions } from '@/hooks/useRouteStorageActions';
@@ -61,6 +62,7 @@ const MapContainer = () => {
     handleRemoveWaypoint,
     handleRemoveAvoidArea,
     handleToggleIgnoreRisk,
+    handleBatchIgnoreRisks,
     handleToggleForceRisk,
   } = useAvoidState();
 
@@ -184,6 +186,15 @@ const MapContainer = () => {
     showToast,
   });
 
+  const { openPolygonPopup } = usePolygonPopup({
+    AMap,
+    map,
+    ignoredRiskIds,
+    onBatchIgnoreRisks: handleBatchIgnoreRisks,
+    onChanged: handleCameraSettingChange,
+    showToast,
+  });
+
   useEffect(() => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     pointClickRef.current = (d: any) => {
@@ -209,11 +220,22 @@ const MapContainer = () => {
         direction: risk.direction,
       });
     };
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (window as any).__OPEN_POLYGON_POPUP__ = (options: {
+      lng: number;
+      lat: number;
+      risks: import('@/lib/types').RouteRisk[];
+      isManual?: boolean;
+    }) => {
+      openPolygonPopup(options);
+    };
     return () => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       delete (window as any).__OPEN_CAMERA_POPUP__;
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      delete (window as any).__OPEN_POLYGON_POPUP__;
     };
-  }, [openCameraPopup]);
+  }, [openCameraPopup, openPolygonPopup]);
 
   // 当选择的点位命中历史规划时，自动秒开展示；若过时则后台自动刷新
   const lastAutoPlannedKeyRef = useRef<string>('');

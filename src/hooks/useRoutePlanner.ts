@@ -15,6 +15,7 @@ import { checkAndBuildCorridorSuggestion } from './corridorSuggestionHelper';
 import {
   buildLog,
   buildPolygonsFromRisks,
+  buildPolygonGroupsFromRisks,
   MAX_ROUNDS,
   probeRoutePath,
   ROUND_DELAY_MS,
@@ -258,13 +259,14 @@ export function useRoutePlanner(
       const masterList = Array.from(master.values());
       setAvoidedRisks(masterList);
 
-      const finalPolygons = buildPolygonsFromRisks(
+      const polygonItems = buildPolygonGroupsFromRisks(
         masterList,
         current.ignoredRiskIds,
         current.forcedRiskIds,
         current.manualAvoidAreas,
         current.riskAvoidSize ?? 'medium',
       );
+      const finalPolygons = polygonItems.map((item) => item.path);
 
       const driving = new AMap.Driving({
         policy: AMap.DrivingPolicy.LEAST_TIME,
@@ -278,7 +280,8 @@ export function useRoutePlanner(
         driving.setAvoidPolygons(
           finalPolygons.map((path) => path.map(([lng, lat]) => new AMap.LngLat(lng, lat))),
         );
-        for (const polyPath of finalPolygons) {
+        for (const item of polygonItems) {
+          const polyPath = item.path;
           const poly = new AMap.Polygon({
             path: polyPath.map(([lng, lat]) => new AMap.LngLat(lng, lat)),
             fillColor: '#ef4444',
@@ -287,27 +290,25 @@ export function useRoutePlanner(
             strokeWeight: 1,
             bubble: true,
           });
-          let nearestRiskId = '';
-          if (masterList.length > 0) {
-            let nearest = masterList[0]!;
-            let minD = Infinity;
-            // 计算多边形中心点与监控点的距离
-            const pLng = polyPath[0]?.[0] ?? 0;
-            const pLat = polyPath[0]?.[1] ?? 0;
-            for (const r of masterList) {
-              const d = Math.hypot(r.lng - pLng, r.lat - pLat);
-              if (d < minD) {
-                minD = d;
-                nearest = r;
-              }
-            }
-            nearestRiskId = nearest.id;
-          }
-          poly._riskId = nearestRiskId;
+          poly._coveredRisks = item.risks;
+          poly._isManual = item.isManual;
 
           poly.on('click', (e: any) => {
             const clickLng = e.lnglat?.getLng?.() ?? e.lnglat?.lng;
             const clickLat = e.lnglat?.getLat?.() ?? e.lnglat?.lat;
+
+            // 优先打开避让框整组批量取消弹窗
+            if ((window as any).__OPEN_POLYGON_POPUP__) {
+              (window as any).__OPEN_POLYGON_POPUP__({
+                lng: clickLng,
+                lat: clickLat,
+                risks: item.risks,
+                isManual: item.isManual,
+              });
+              return;
+            }
+
+            // 降级兜底单点弹窗
             if (clickLng && clickLat && masterList.length > 0) {
               let nearest = masterList[0]!;
               let minD = Infinity;
@@ -318,7 +319,6 @@ export function useRoutePlanner(
                   nearest = r;
                 }
               }
-              // eslint-disable-next-line @typescript-eslint/no-explicit-any
               (window as any).__OPEN_CAMERA_POPUP__?.(nearest);
             }
           });
